@@ -24,10 +24,12 @@ const COLECCIONES_FIREBASE = {
 const IDS_FIREBASE = { resources: new Set(), reviews: new Set(), suggestions: new Set(), categories: new Set() };
 let firebaseDisponible = false;
 let sincronizandoFirebase = false;
+let activadorGestionCategorias = null;
 
 // Configura formularios y eventos cuando el documento ya tiene sus elementos HTML.
 document.addEventListener('DOMContentLoaded', () => {
     inicializarSelectorTema();
+    inicializarCoverflow();
 
     const formEstudiante = document.getElementById('formLoginEstudiante');
     if (formEstudiante) {
@@ -78,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ['nombreEstudiante', 'seccionEstudiante', 'nombreProfesor'].forEach((clave) => localStorage.removeItem(clave));
             try {
                 if (window.bibliotecaFirebase) await window.bibliotecaFirebase.cerrarSesion();
-                window.location.href = 'index.html';
+                window.location.href = 'pagina-de-inicio.html';
             } catch (error) {
                 console.error('No se pudo cerrar la sesión de Firebase.', error);
                 window.alert('No se pudo cerrar la sesión. Revisa tu conexión e inténtalo de nuevo.');
@@ -88,6 +90,108 @@ document.addEventListener('DOMContentLoaded', () => {
 
     inicializarGestionRecursos();
 });
+
+function inicializarCoverflow() {
+    document.querySelectorAll('.coverflow').forEach((carrusel) => {
+        const tarjetas = Array.from(carrusel.querySelectorAll('.card-recurso'));
+        if (tarjetas.length < 2) return;
+
+        let indiceActivo = 0;
+        let inicioToque = null;
+        let suprimirClicHasta = 0;
+
+        const representar = () => {
+            tarjetas.forEach((tarjeta, indice) => {
+                const desplazamiento = indice - indiceActivo;
+                const distanciaCircular = desplazamiento > tarjetas.length / 2
+                    ? desplazamiento - tarjetas.length
+                    : desplazamiento < -tarjetas.length / 2
+                        ? desplazamiento + tarjetas.length
+                        : desplazamiento;
+                const distancia = distanciaCircular === 0 ? 0 : Math.sign(distanciaCircular);
+                const activa = distanciaCircular === 0;
+                tarjeta.classList.toggle('is-active', activa);
+                tarjeta.classList.toggle('is-previous', distancia < 0);
+                tarjeta.classList.toggle('is-next', distancia > 0);
+                tarjeta.style.setProperty('--coverflow-offset', `${distancia * 78}%`);
+                tarjeta.style.setProperty('--coverflow-rotation', `${distancia * -34}deg`);
+                tarjeta.style.setProperty('--coverflow-scale', activa ? '1.04' : '0.8');
+                tarjeta.style.setProperty('--coverflow-opacity', activa ? '1' : '0.58');
+                tarjeta.style.setProperty('--coverflow-z', activa ? '3' : '1');
+                tarjeta.setAttribute('aria-pressed', String(activa));
+            });
+        };
+
+        const mover = (direccion) => {
+            indiceActivo = (indiceActivo + direccion + tarjetas.length) % tarjetas.length;
+            representar();
+        };
+
+        carrusel.addEventListener('click', (event) => {
+            const objetivo = event.target instanceof Element ? event.target : null;
+            if (!objetivo) return;
+
+            if (Date.now() < suprimirClicHasta) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
+
+            const botonNavegacion = objetivo.closest('[data-coverflow-direction]');
+            if (botonNavegacion) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                mover(Number(botonNavegacion.dataset.coverflowDirection));
+                return;
+            }
+
+            const tarjeta = objetivo.closest('.card-recurso');
+            const indiceTarjeta = tarjetas.indexOf(tarjeta);
+            if (indiceTarjeta !== -1 && indiceTarjeta !== indiceActivo) {
+                indiceActivo = indiceTarjeta;
+                representar();
+            }
+        }, true);
+
+        carrusel.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                mover(event.key === 'ArrowRight' ? 1 : -1);
+                return;
+            }
+
+            const objetivo = event.target instanceof Element ? event.target : null;
+            const tarjeta = objetivo?.closest('.card-recurso');
+            if (tarjeta && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                tarjeta.click();
+            }
+        });
+
+        carrusel.addEventListener('touchstart', (event) => {
+            if (event.touches.length === 1) {
+                inicioToque = {
+                    x: event.touches[0].clientX,
+                    y: event.touches[0].clientY
+                };
+            }
+        }, { passive: true });
+
+        carrusel.addEventListener('touchend', (event) => {
+            if (!inicioToque || event.changedTouches.length !== 1) return;
+
+            const diferenciaX = event.changedTouches[0].clientX - inicioToque.x;
+            const diferenciaY = event.changedTouches[0].clientY - inicioToque.y;
+            inicioToque = null;
+            if (Math.abs(diferenciaX) < 45 || Math.abs(diferenciaX) < Math.abs(diferenciaY)) return;
+
+            suprimirClicHasta = Date.now() + 500;
+            mover(diferenciaX < 0 ? 1 : -1);
+        }, { passive: true });
+
+        representar();
+    });
+}
 
 function inicializarSelectorTema() {
     const botonTema = document.getElementById('btnCambiarTemaEstudiante');
@@ -652,6 +756,26 @@ function inicializarGestionRecursos() {
     renderizarCatalogoDocente();
     renderizarCatalogoEstudiante();
 
+    const resumenCatalogo = document.getElementById('resumen-catalogo-estudiante');
+    if (resumenCatalogo) {
+        resumenCatalogo.addEventListener('click', (event) => {
+            const boton = event.target.closest('[data-ir-tipo]');
+            if (!boton) return;
+            const seccion = boton.dataset.irTipo;
+            const botonSeccion = document.querySelector(`.nav-tab[data-seccion="${seccion}"]`);
+            if (!botonSeccion) return;
+            cambiarPestana(seccion, botonSeccion);
+            if (boton.dataset.recursoId) {
+                requestAnimationFrame(() => {
+                    document.getElementById(`recurso-${boton.dataset.recursoId}`)?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'center'
+                    });
+                });
+            }
+        });
+    }
+
     document.querySelectorAll('.management-list').forEach((lista) => {
         lista.addEventListener('click', (event) => {
             const boton = event.target.closest('[data-accion-recurso]');
@@ -681,6 +805,11 @@ function inicializarGestionRecursos() {
     const formularioCategoria = document.getElementById('formularioCategoria');
     if (formularioCategoria) {
         formularioCategoria.addEventListener('submit', guardarCategoriaDesdeFormulario);
+        inicializarControlesCategorias();
+        document.querySelectorAll('[data-abrir-gestion-categorias]').forEach((boton) => {
+            boton.addEventListener('click', () => abrirGestionCategorias(boton));
+        });
+        document.getElementById('cerrarModalCategorias').addEventListener('click', cerrarGestionCategorias);
         const listaCategorias = document.getElementById('listaCategorias');
         listaCategorias.addEventListener('click', (event) => {
             const boton = event.target.closest('[data-accion-categoria]');
@@ -805,6 +934,7 @@ function renderizarCatalogoDocente() {
 function renderizarCatalogoEstudiante() {
     const recursos = obtenerRecursos();
     actualizarSelectoresCategorias();
+    renderizarResumenCatalogoEstudiante(recursos);
     ['lecturas', 'videos', 'juegos'].forEach((tipo) => {
         const lista = document.getElementById(`lista-estudiante-${tipo}`);
         if (!lista) return;
@@ -819,25 +949,107 @@ function renderizarCatalogoEstudiante() {
             const opiniones = crearOpinionesHTML(recurso.id, true);
 
             if (tipo === 'videos') {
-                return `<article class="yt-card"><div class="video-player">${crearReproductorVideo(recurso.url, recurso.titulo)}</div><div class="yt-details">${etiqueta}<h3>${titulo}</h3><p class="yt-canal">${descripcion}</p>${opiniones}</div></article>`;
+                return `<article id="recurso-${escaparHTML(recurso.id)}" class="yt-card"><div class="video-player">${crearReproductorVideo(recurso.url, recurso.titulo)}</div><div class="yt-details">${etiqueta}<h3>${titulo}</h3><p class="yt-canal">${descripcion}</p>${opiniones}</div></article>`;
             }
 
             const esJuego = tipo === 'juegos';
             const icono = esJuego ? 'gamepad' : 'book-open';
             const textoAccion = esJuego ? 'Jugar ahora' : esEnlaceDrive(recurso.url) ? 'Abrir en Drive' : 'Abrir lectura';
-            return `<article class="card-libro"><img src="${imagen}" alt="Imagen de ${titulo}"><div class="card-libro-info">${etiqueta}<h3>${titulo}</h3><p>${descripcion || categoria}</p>${opiniones}<a class="btn-leer" href="${url}" target="_blank" rel="noopener noreferrer"><re-icon icon="${icono}" size="18" aria-hidden="true"></re-icon>${textoAccion}</a></div></article>`;
+            return `<article id="recurso-${escaparHTML(recurso.id)}" class="card-libro"><img src="${imagen}" alt="Imagen de ${titulo}"><div class="card-libro-info">${etiqueta}<h3>${titulo}</h3><p>${descripcion || categoria}</p>${opiniones}<a class="btn-leer" href="${url}" target="_blank" rel="noopener noreferrer"><re-icon icon="${icono}" size="18" aria-hidden="true"></re-icon>${textoAccion}</a></div></article>`;
         }).join('') : '<p class="empty-state">No hay recursos publicados en esta sección todavía.</p>';
     });
 }
 
-function abrirGestionCategorias() {
+function renderizarResumenCatalogoEstudiante(recursos) {
+    const resumen = document.getElementById('resumen-catalogo-estudiante');
+    if (!resumen) return;
+
+    const secciones = [
+        { tipo: 'lecturas', titulo: 'Lecturas', icono: 'book-open', accion: 'Explorar lecturas' },
+        { tipo: 'videos', titulo: 'Videos', icono: 'video', accion: 'Ver reproductor' },
+        { tipo: 'juegos', titulo: 'Juegos', icono: 'gamepad', accion: 'Explorar juegos' }
+    ];
+
+    resumen.innerHTML = secciones.map(({ tipo, titulo, icono, accion }) => {
+        const recursosTipo = recursos.filter((recurso) => recurso.tipo === tipo);
+        const tarjetas = recursosTipo.map((recurso) => {
+            const tituloSeguro = escaparHTML(recurso.titulo);
+            const imagen = escaparHTML(urlSegura(recurso.imagen) || 'https://picsum.photos/640/420?grayscale');
+            const categoria = renderizarEtiquetaCategoria(recurso, tipo === 'juegos' ? 'juego' : '');
+            const descripcion = escaparHTML(recurso.descripcion || obtenerCategoriaRecurso(recurso).nombre || 'Recurso educativo');
+            return `<article class="student-preview-card"><div class="student-preview-image"><img src="${imagen}" alt="" loading="lazy"><span><re-icon icon="${icono}" size="20" aria-hidden="true"></re-icon></span></div><div class="student-preview-info">${categoria}<h4>${tituloSeguro}</h4><p>${descripcion}</p><button class="student-preview-link" type="button" data-ir-tipo="${tipo}" data-recurso-id="${escaparHTML(recurso.id)}"><re-icon icon="arrow-right" size="16" aria-hidden="true"></re-icon>${accion}</button></div></article>`;
+        }).join('');
+
+        return `<section class="student-overview-section" aria-labelledby="resumen-titulo-${tipo}"><div class="student-overview-section-heading"><h3 id="resumen-titulo-${tipo}"><re-icon icon="${icono}" size="20" aria-hidden="true"></re-icon>${titulo}</h3><span>${recursosTipo.length} ${recursosTipo.length === 1 ? 'recurso' : 'recursos'}</span></div><div class="student-preview-grid">${tarjetas || '<p class="empty-state">Todavía no hay recursos en esta sección.</p>'}</div></section>`;
+    }).join('');
+}
+
+function inicializarControlesCategorias() {
+    const activarSubcategorias = document.getElementById('activarSubcategorias');
+    const panelSubcategorias = document.getElementById('panelSubcategorias');
+    const camposSubcategorias = document.getElementById('listaCamposSubcategorias');
+    const selectorIcono = document.getElementById('categoriaIcono');
+    const iconoPersonalizado = document.getElementById('categoriaIconoPersonalizado');
+    const iconoPreview = document.getElementById('categoriaIconoPreview');
+    const selectorPadre = document.getElementById('categoriaPadre');
+
+    document.getElementById('agregarFilaSubcategoria').addEventListener('click', agregarCampoSubcategoria);
+    activarSubcategorias.addEventListener('change', () => {
+        panelSubcategorias.hidden = !activarSubcategorias.checked;
+        activarSubcategorias.setAttribute('aria-expanded', String(activarSubcategorias.checked));
+        if (activarSubcategorias.checked && !camposSubcategorias.children.length) agregarCampoSubcategoria();
+        actualizarAyudaSubcategorias();
+    });
+    selectorPadre.addEventListener('change', actualizarAyudaSubcategorias);
+    selectorIcono.addEventListener('change', () => {
+        const esPersonalizado = selectorIcono.value === 'custom';
+        iconoPersonalizado.hidden = !esPersonalizado;
+        iconoPreview.setAttribute('icon', selectorIcono.value && !esPersonalizado ? selectorIcono.value : 'folder');
+        if (esPersonalizado) iconoPersonalizado.focus();
+    });
+    iconoPersonalizado.addEventListener('input', () => {
+        iconoPreview.setAttribute('icon', iconoPersonalizado.value.trim() || 'folder');
+    });
+    camposSubcategorias.addEventListener('change', (event) => {
+        const selector = event.target.closest('[data-icono-subcategoria]');
+        if (!selector) return;
+        selector.closest('.category-subcategory-row')
+            .querySelector('[data-preview-icono]')
+            .setAttribute('icon', selector.value);
+    });
+    camposSubcategorias.addEventListener('click', (event) => {
+        const botonQuitar = event.target.closest('[data-quitar-subcategoria]');
+        if (botonQuitar) botonQuitar.closest('.category-subcategory-row').remove();
+    });
+}
+
+function agregarCampoSubcategoria() {
+    const plantilla = document.getElementById('plantillaCampoSubcategoria');
+    const lista = document.getElementById('listaCamposSubcategorias');
+    if (!plantilla || !lista) return;
+    const fila = plantilla.content.firstElementChild.cloneNode(true);
+    lista.appendChild(fila);
+    fila.querySelector('[data-nombre-subcategoria]').focus();
+}
+
+function actualizarAyudaSubcategorias() {
+    const ayuda = document.getElementById('ayudaSubcategorias');
+    const selectorPadre = document.getElementById('categoriaPadre');
+    if (!ayuda || !selectorPadre) return;
+    ayuda.textContent = selectorPadre.value
+        ? 'La categoría y los nombres agregados se crearán dentro de la categoría principal seleccionada.'
+        : 'La categoría de arriba será la principal y los nombres agregados quedarán como sus subcategorías.';
+}
+
+function abrirGestionCategorias(botonActivador = null) {
     const modal = document.getElementById('modalCategorias');
     if (!modal) return;
+    activadorGestionCategorias = botonActivador || document.activeElement;
     cancelarEdicionCategoria();
     renderizarListaCategorias();
     modal.classList.add('active');
     modal.setAttribute('aria-hidden', 'false');
-    document.getElementById('categoriaNombre').focus();
+    document.getElementById('categoriaNombre').focus({ preventScroll: true });
 }
 
 function cerrarGestionCategorias() {
@@ -845,6 +1057,8 @@ function cerrarGestionCategorias() {
     if (!modal) return;
     modal.classList.remove('active');
     modal.setAttribute('aria-hidden', 'true');
+    activadorGestionCategorias?.focus({ preventScroll: true });
+    activadorGestionCategorias = null;
 }
 
 function renderizarListaCategorias() {
@@ -872,20 +1086,39 @@ function cancelarEdicionCategoria() {
     document.getElementById('categoriaId').value = '';
     document.getElementById('categoriaPadre').value = '';
     document.getElementById('mensajeCategoria').textContent = '';
-    document.getElementById('cancelarEdicionCategoria').hidden = true;
+    document.getElementById('btnCancelarEdicionCategoria').hidden = true;
+    document.getElementById('grupoActivarSubcategorias').hidden = false;
+    document.getElementById('activarSubcategorias').checked = false;
+    document.getElementById('activarSubcategorias').setAttribute('aria-expanded', 'false');
+    document.getElementById('panelSubcategorias').hidden = true;
+    document.getElementById('listaCamposSubcategorias').replaceChildren();
+    document.getElementById('categoriaIconoPersonalizado').hidden = true;
+    document.getElementById('categoriaIconoPreview').setAttribute('icon', 'folder');
+    document.getElementById('textoGuardarCategoria').textContent = 'Crear categoría';
     actualizarSelectoresCategorias();
+    actualizarAyudaSubcategorias();
 }
 
 function editarCategoria(id) {
     const categoria = obtenerCategorias().find((item) => item.id === id);
     if (!categoria) return;
+    cancelarEdicionCategoria();
     document.getElementById('categoriaId').value = categoria.id;
     actualizarSelectoresCategorias();
     document.getElementById('categoriaNombre').value = categoria.nombre;
     document.getElementById('categoriaPadre').value = categoria.parentId || '';
-    document.getElementById('categoriaIcono').value = categoria.icono || '';
+    const selectorIcono = document.getElementById('categoriaIcono');
+    const iconoPersonalizado = document.getElementById('categoriaIconoPersonalizado');
+    const iconosPredefinidos = [...selectorIcono.options].map((opcion) => opcion.value);
+    const iconoEsPredefinido = iconosPredefinidos.includes(categoria.icono || '');
+    selectorIcono.value = iconoEsPredefinido ? categoria.icono || '' : 'custom';
+    iconoPersonalizado.value = iconoEsPredefinido ? '' : categoria.icono || '';
+    iconoPersonalizado.hidden = iconoEsPredefinido;
+    document.getElementById('categoriaIconoPreview').setAttribute('icon', categoria.icono || 'folder');
     document.getElementById('mensajeCategoria').textContent = '';
-    document.getElementById('cancelarEdicionCategoria').hidden = false;
+    document.getElementById('btnCancelarEdicionCategoria').hidden = false;
+    document.getElementById('grupoActivarSubcategorias').hidden = true;
+    document.getElementById('textoGuardarCategoria').textContent = 'Guardar cambios';
     document.getElementById('categoriaNombre').focus();
 }
 
@@ -894,7 +1127,16 @@ function guardarCategoriaDesdeFormulario(event) {
     const id = document.getElementById('categoriaId').value;
     const nombre = document.getElementById('categoriaNombre').value.trim();
     const parentId = document.getElementById('categoriaPadre').value;
-    const iconoIngresado = document.getElementById('categoriaIcono').value.trim();
+    const selectorIcono = document.getElementById('categoriaIcono');
+    const iconoPersonalizado = document.getElementById('categoriaIconoPersonalizado').value.trim();
+    const iconoIngresado = selectorIcono.value === 'custom' ? iconoPersonalizado : selectorIcono.value;
+    const agregarSubcategorias = document.getElementById('activarSubcategorias').checked;
+    const camposSubcategorias = [...document.querySelectorAll('[data-nombre-subcategoria]')]
+        .map((campo) => ({
+            nombre: campo.value.trim(),
+            icono: campo.closest('.category-subcategory-row').querySelector('[data-icono-subcategoria]').value
+        }))
+        .filter((campo) => campo.nombre);
     const mensaje = document.getElementById('mensajeCategoria');
     const categorias = obtenerCategorias();
     const existente = categorias.find((categoria) => categoria.id === id);
@@ -903,8 +1145,16 @@ function guardarCategoriaDesdeFormulario(event) {
         mensaje.textContent = 'Escribe el nombre de la categoría.';
         return;
     }
+    if (selectorIcono.value === 'custom' && !iconoIngresado) {
+        mensaje.textContent = 'Escribe el nombre del icono personalizado.';
+        return;
+    }
     if (iconoIngresado && !/^[a-z0-9-]+$/i.test(iconoIngresado)) {
         mensaje.textContent = 'El icono solo puede contener letras, números y guiones.';
+        return;
+    }
+    if (agregarSubcategorias && !camposSubcategorias.length) {
+        mensaje.textContent = 'Agrega al menos una subcategoría o desactiva esta opción.';
         return;
     }
     if (parentId && !categorias.some((categoria) => categoria.id === parentId && !categoria.parentId)) {
@@ -915,14 +1165,20 @@ function guardarCategoriaDesdeFormulario(event) {
         mensaje.textContent = 'Una categoría no puede ser subcategoría de sí misma o de una categoría descendiente.';
         return;
     }
-    if (!existente?.parentId && categorias.some((categoria) => categoria.parentId === id) && parentId) {
+    if (existente && !existente.parentId && categorias.some((categoria) => categoria.parentId === id) && parentId) {
         mensaje.textContent = 'Una categoría que ya tiene subcategorías no puede convertirse en subcategoría.';
         return;
     }
-    if (categorias.some((categoria) =>
-        categoria.id !== id && categoria.nombre.trim().toLocaleLowerCase() === nombre.toLocaleLowerCase()
-    )) {
-        mensaje.textContent = 'Ya existe una categoría con ese nombre.';
+    const nombresNuevos = [nombre, ...camposSubcategorias.map((campo) => campo.nombre)];
+    const nombresNormalizados = nombresNuevos.map((nombreNuevo) => nombreNuevo.toLocaleLowerCase());
+    if (new Set(nombresNormalizados).size !== nombresNormalizados.length) {
+        mensaje.textContent = 'No repitas el nombre de una categoría o subcategoría.';
+        return;
+    }
+    if (nombresNuevos.some((nombreNuevo) => categorias.some((categoria) =>
+        categoria.id !== id && categoria.nombre.trim().toLocaleLowerCase() === nombreNuevo.toLocaleLowerCase()
+    ))) {
+        mensaje.textContent = 'Ya existe una categoría o subcategoría con ese nombre.';
         return;
     }
 
@@ -941,6 +1197,17 @@ function guardarCategoriaDesdeFormulario(event) {
         categorias[categorias.indexOf(existente)] = categoria;
     } else {
         categorias.push(categoria);
+        if (agregarSubcategorias) {
+            const parentIdSubcategorias = parentId || categoria.id;
+            camposSubcategorias.forEach((campo) => {
+                categorias.push({
+                    id: crearIdCategoria(campo.nombre),
+                    nombre: campo.nombre,
+                    icono: campo.icono,
+                    parentId: parentIdSubcategorias
+                });
+            });
+        }
     }
     guardarCategorias(categorias);
     actualizarSelectoresCategorias();
@@ -1122,10 +1389,15 @@ function eliminarRecurso(id) {
 
 // Activa la pestaña solicitada y actualiza el estado visual de los botones de navegación.
 function cambiarPestana(nombrePestana, botonSeleccionado) {
+    const seccionSeleccionada = document.getElementById(`tab-${nombrePestana}`);
+    if (!seccionSeleccionada) return;
     document.querySelectorAll('.tab-content').forEach((tab) => tab.classList.remove('active'));
-    document.querySelectorAll('.nav-tab').forEach((boton) => boton.classList.remove('active'));
-    document.getElementById(`tab-${nombrePestana}`)?.classList.add('active');
-    if (botonSeleccionado) botonSeleccionado.classList.add('active');
+    document.querySelectorAll('.nav-tab').forEach((boton) => {
+        const estaSeleccionado = boton === botonSeleccionado;
+        boton.classList.toggle('active', estaSeleccionado);
+        boton.setAttribute('aria-pressed', String(estaSeleccionado));
+    });
+    seccionSeleccionada.classList.add('active');
 }
 
 // Abre el lector modal mostrando el título y la dirección del recurso.
