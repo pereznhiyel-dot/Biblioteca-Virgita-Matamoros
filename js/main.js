@@ -79,7 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ['nombreEstudiante', 'seccionEstudiante', 'nombreProfesor'].forEach((clave) => localStorage.removeItem(clave));
             try {
                 if (window.bibliotecaFirebase) await window.bibliotecaFirebase.cerrarSesion();
-                window.location.href = 'index.html';
+                window.location.href = 'pagina-de-inicio.html';
             } catch (error) {
                 console.error('No se pudo cerrar la sesión de Firebase.', error);
                 window.alert('No se pudo cerrar la sesión. Revisa tu conexión e inténtalo de nuevo.');
