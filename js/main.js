@@ -190,6 +190,7 @@ function inicializarCoverflow() {
         }, { passive: true });
 
         representar();
+        carrusel.classList.add('is-ready');
     });
 }
 
