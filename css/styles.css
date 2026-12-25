@@ -423,27 +423,46 @@ re-icon {
     position: relative;
     padding: 0.5rem 2.75rem;
     perspective: 1200px;
-    overflow: hidden;
     touch-action: pan-y;
 }
 
 .homepage .imagenes-grid {
     position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 1.25rem;
+    height: auto;
+}
+
+.homepage .card-recurso {
+    width: 100%;
+    border: 1px solid var(--action-bg);
+    border-radius: 18px;
+    background: #FFFFFF;
+    box-shadow: var(--shadow-soft);
+    transition: transform 200ms ease, box-shadow 200ms ease;
+}
+
+.homepage .coverflow-arrow {
+    display: none;
+}
+
+.homepage .coverflow.is-ready {
+    overflow: hidden;
+}
+
+.homepage .coverflow.is-ready .imagenes-grid {
     display: block;
     height: clamp(330px, 38vw, 410px);
     transform-style: preserve-3d;
 }
 
-.homepage .card-recurso {
+.homepage .coverflow.is-ready .card-recurso {
     position: absolute;
     top: 50%;
     left: 50%;
     width: min(56%, 390px);
     max-width: 390px;
-    border: 1px solid var(--action-bg);
-    border-radius: 18px;
-    background: #FFFFFF;
-    box-shadow: var(--shadow-soft);
     opacity: var(--coverflow-opacity, 0.58);
     transform:
         translate(-50%, -50%)
@@ -459,17 +478,21 @@ re-icon {
         box-shadow 250ms ease;
 }
 
-.homepage .card-recurso.is-active {
+.homepage .coverflow.is-ready .card-recurso.is-active {
     box-shadow: var(--shadow-hover);
 }
 
-.homepage .card-recurso:hover {
+.homepage .coverflow.is-ready .card-recurso:hover {
     transform:
         translate(-50%, -50%)
         translateX(var(--coverflow-offset, 78%))
         rotateY(var(--coverflow-rotation, -34deg))
         scale(calc(var(--coverflow-scale, 0.8) + 0.025));
     box-shadow: var(--shadow-hover);
+}
+
+.homepage .coverflow.is-ready .coverflow-arrow {
+    display: grid;
 }
 
 .homepage .card-recurso:focus-visible {
@@ -485,11 +508,11 @@ re-icon {
     transition: transform 450ms ease, filter 450ms ease;
 }
 
-.homepage .card-recurso:not(.is-active) .img-container img {
+.homepage .coverflow.is-ready .card-recurso:not(.is-active) .img-container img {
     filter: saturate(0.72);
 }
 
-.homepage .card-recurso.is-active .img-container img {
+.homepage .coverflow.is-ready .card-recurso.is-active .img-container img {
     transform: scale(1.025);
 }
 
@@ -501,7 +524,7 @@ re-icon {
     position: absolute;
     top: 50%;
     z-index: 5;
-    display: grid;
+    display: none;
     width: 44px;
     height: 44px;
     place-items: center;
@@ -542,15 +565,23 @@ re-icon {
         border-radius: 18px;
     }
 
+    .homepage .coverflow:not(.is-ready) {
+        padding-inline: 0;
+    }
+
+    .homepage .coverflow:not(.is-ready) .imagenes-grid {
+        grid-template-columns: 1fr;
+    }
+
     .homepage .coverflow {
         padding-inline: 1.6rem;
     }
 
-    .homepage .imagenes-grid {
+    .homepage .coverflow.is-ready .imagenes-grid {
         height: 330px;
     }
 
-    .homepage .card-recurso {
+    .homepage .coverflow.is-ready .card-recurso {
         width: min(76%, 330px);
     }
 
